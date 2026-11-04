@@ -11,7 +11,10 @@ import {
   listInvoices,
   saveDraft,
 } from '../services/billing.js';
-import { can } from '../services/common.js';
+import { entryDate } from '../services/accounts.js';
+import { AppError, can, type Ctx } from '../services/common.js';
+import { assertMonthOpen } from '../services/gst.js';
+import { istDate } from '@kph/core';
 import { dashboard } from '../services/dashboard.js';
 import { getSettings } from '../services/settings.js';
 import { getTransport } from '../services/eway.js';
@@ -19,6 +22,19 @@ import { ctxOf, type Shared } from './app.js';
 
 const id = z.coerce.number().int().positive();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/**
+ * A bill or payment dated on an earlier day (entering old bills): admin only; not in the future, not before
+ * the books' opening date, not in a month whose GSTR-1 is filed. Time of day is kept as noon so the date
+ * is the same whatever the time zone. Today (or blank) = the usual "now".
+ */
+async function pastDate(q: Shared['db']['app'], ctx: Ctx, date: string | undefined, what: 'bill' | 'payment'): Promise<Date | undefined> {
+  if (!date || date === istDate()) return undefined;
+  if (!can(ctx, 'settings.manage')) throw new AppError(403, 'FORBIDDEN', `Only admin can date a ${what} on an earlier day`);
+  const d = await entryDate(q, date);
+  if (what === 'bill') await assertMonthOpen(q, d, `GSTR-1 for ${d.slice(0, 7)} is already filed, so a bill can't be added to that month.`);
+  return new Date(`${d}T12:00:00+05:30`);
+}
 
 export async function registerSalesRoutes(app: FastifyInstance, { db, live }: Shared) {
   app.post('/api/invoices', async (req) => {
@@ -30,6 +46,8 @@ export async function registerSalesRoutes(app: FastifyInstance, { db, live }: Sh
         customerPhone: z.string().max(20).optional(),
         customerAddress: z.string().max(300).optional(),
         customerGstin: z.string().max(20).optional(),
+        /** Back-dated bill (admin only): YYYY-MM-DD. Blank = today. */
+        billDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         placeOfSupply: z.string().regex(/^\d{2}$/).optional(),
         paymentMode: z.enum(['cash', 'upi', 'card', 'credit']),
         notes: z.string().max(500).optional(),
@@ -69,7 +87,7 @@ export async function registerSalesRoutes(app: FastifyInstance, { db, live }: Sh
       })
       .parse(req.body);
     const ctx = ctxOf(req);
-    const r = await createInvoice(db.app, ctx, b);
+    const r = await createInvoice(db.app, ctx, b, { at: await pastDate(db.app, ctx, b.billDate, 'bill') });
     await clearDraft(db.app, ctx);
     if (!r.duplicate) {
       live.broadcast({ type: 'invoice.created', id: r.id, number: r.number });
@@ -154,9 +172,11 @@ export async function registerSalesRoutes(app: FastifyInstance, { db, live }: Sh
         reference: z.string().max(100).optional(),
         notes: z.string().max(500).optional(),
         allocations: z.array(z.object({ invoiceId: z.number().int().positive(), amountPaise: z.number().int().positive() })).max(200).optional(),
+        /** Payment received on an earlier day (admin only): YYYY-MM-DD. Blank = today. */
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       })
       .parse(req.body);
-    const r = await createReceipt(db.app, ctxOf(req), b);
+    const r = await createReceipt(db.app, ctxOf(req), b, { at: await pastDate(db.app, ctxOf(req), b.date, 'payment') });
     live.broadcast({ type: 'receipt.created', id: r.id });
     live.broadcast({ type: 'customers.changed' });
     return r;

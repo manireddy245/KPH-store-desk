@@ -24,7 +24,7 @@ import {
   type SupplyType,
 } from '@kph/core';
 import { ApiError, del, get, post, put, qs, store } from '../lib/api';
-import { MODE_LABEL, fmtDate, uuid } from '../lib/format';
+import { MODE_LABEL, fmtDate, todayIst, uuid } from '../lib/format';
 import { useOverride } from '../lib/override';
 import { useSession } from '../lib/session';
 import type { AssistantBillCard, CustomerRow, ProductRow } from '../lib/types';
@@ -58,6 +58,8 @@ interface Draft {
   walkinAddress?: string;
   /** GST number typed on the bill (walk-in, or a saved customer with none on file). Optional. */
   billGstin?: string;
+  /** Admin entering an old bill: its date (blank = today). */
+  billDate?: string;
   /** GST place of supply; null = automatic */
   pos?: string | null;
   billMode?: PriceMode;
@@ -339,6 +341,7 @@ export function Billing() {
         customerPhone: draft.customer ? undefined : draft.walkinPhone || undefined,
         customerAddress: draft.customer ? undefined : draft.walkinAddress?.trim() || undefined,
         customerGstin: typedGstin || undefined,
+        billDate: draft.billDate && draft.billDate !== todayIst() ? draft.billDate : undefined,
         placeOfSupply: pos,
         paymentMode: draft.mode,
         notes: draft.notes || undefined,
@@ -801,6 +804,19 @@ export function Billing() {
             </div>
           )}
         </div>
+
+        {can('settings.manage') && (
+          <Field label="Bill date" hint={draft.billDate && draft.billDate !== todayIst() ? 'An earlier date — for entering old bills' : 'Change it to enter an old bill'}>
+            <Input
+              type="date"
+              aria-label="Bill date"
+              max={todayIst()}
+              value={draft.billDate || todayIst()}
+              onChange={(e) => setDraft((d) => ({ ...d, billDate: e.target.value }))}
+              className={draft.billDate && draft.billDate !== todayIst() ? 'border-warn bg-warn-soft' : undefined}
+            />
+          </Field>
+        )}
 
         <Field label={t('Sale by')} hint="Printed on the bill">
           <Input

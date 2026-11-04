@@ -83,7 +83,7 @@ interface EntryCommon {
 }
 
 /** Entries may be back-dated (an expense paid yesterday), but not into the future or before the opening date. */
-async function entryDate(q: Q, d: string | undefined) {
+export async function entryDate(q: Q, d: string | undefined) {
   const today = istDate();
   const date = d ?? today;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new AppError(400, 'BAD_DATE', 'Enter a valid date');

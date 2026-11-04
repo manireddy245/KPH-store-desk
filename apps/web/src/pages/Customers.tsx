@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatPaise, parseRupees } from '@kph/core';
 import { ApiError, get, patch, post, qs } from '../lib/api';
-import { MODE_LABEL, csvCell, downloadText, fmtDate, uuid } from '../lib/format';
+import { MODE_LABEL, csvCell, downloadText, fmtDate, todayIst, uuid } from '../lib/format';
 import { useOverride } from '../lib/override';
 import { useSession } from '../lib/session';
 import type { CustomerRow } from '../lib/types';
@@ -434,6 +434,8 @@ export function ReceivePayment({ open, customer, onClose }: { open: boolean; cus
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState('cash');
   const [reference, setReference] = useState('');
+  const [date, setDate] = useState(todayIst());
+  const { can } = useSession();
   const [ref] = useState(() => ({ clientRef: uuid() }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -472,7 +474,7 @@ export function ReceivePayment({ open, customer, onClose }: { open: boolean; cus
     setBusy(true);
     setError(null);
     try {
-      const r = await post<{ number: string; balancePaise: number }>('/api/receipts', { clientRef: ref.clientRef, customerId: customer.id, mode, amountPaise: paise, reference: reference || undefined, allocations });
+      const r = await post<{ number: string; balancePaise: number }>('/api/receipts', { clientRef: ref.clientRef, customerId: customer.id, mode, amountPaise: paise, reference: reference || undefined, allocations, date: date !== todayIst() ? date : undefined });
       toast({ tone: 'good', text: `Receipt ${r.number}: ${money(paise)} received from ${customer.name}. Balance now ${money(r.balancePaise)}.` });
       await qc.invalidateQueries({ queryKey: ['customer'] });
       await qc.invalidateQueries({ queryKey: ['customers'] });
@@ -522,6 +524,11 @@ export function ReceivePayment({ open, customer, onClose }: { open: boolean; cus
         <Field label="Reference (UPI ref, cheque no.)">
           <Input value={reference} onChange={(e) => setReference(e.target.value)} />
         </Field>
+        {can('settings.manage') && (
+          <Field label="Date received" hint={date !== todayIst() ? 'An earlier date — for entering old payments' : undefined}>
+            <Input type="date" max={todayIst()} value={date} onChange={(e) => setDate(e.target.value || todayIst())} />
+          </Field>
+        )}
         {paise != null && paise > customer.balance_paise && customer.balance_paise >= 0 && <Notice tone="warn">This is more than the balance due. The extra is kept as an advance.</Notice>}
         {error && <Notice tone="bad">{error}</Notice>}
         {(bills.data?.length ?? 0) > 0 && (
