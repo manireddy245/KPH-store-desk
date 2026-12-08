@@ -149,8 +149,22 @@ export async function restoreBackupData(owner: Sql, data: BackupFile) {
     const secrets = await tx`select key, value from settings where key in ${tx(SECRET_SETTINGS as string[])}`;
     await tx.unsafe(`set local session_replication_role = replica`);
     await tx.unsafe(`truncate ${[...BACKUP_TABLES, 'sessions'].join(', ')} restart identity cascade`);
+    // A JSON column holding a bare true / 5 / "text" (e.g. a yes/no setting) would otherwise be sent
+    // as a boolean, number or text and rejected by PostgreSQL: send every JSON column's value as JSON.
+    const jsonCols = new Map<string, string[]>();
+    for (const c of await tx<{ table_name: string; column_name: string }[]>`
+      select table_name, column_name from information_schema.columns
+      where table_schema = 'public' and data_type in ('json', 'jsonb')`) {
+      jsonCols.set(c.table_name, [...(jsonCols.get(c.table_name) ?? []), c.column_name]);
+    }
     for (const t of BACKUP_TABLES) {
-      const rows = upgradeRows(t, (data.tables[t] ?? []) as Record<string, unknown>[]);
+      const cols = jsonCols.get(t) ?? [];
+      const rows = upgradeRows(t, (data.tables[t] ?? []) as Record<string, unknown>[]).map((row) => {
+        if (!cols.length) return row;
+        const x = { ...row };
+        for (const c of cols) if (x[c] != null) x[c] = tx.json(x[c] as never);
+        return x;
+      });
       for (let i = 0; i < rows.length; i += 500) {
         const chunk = rows.slice(i, i + 500);
         await tx`insert into ${tx(t)} ${tx(chunk as never)}`;
