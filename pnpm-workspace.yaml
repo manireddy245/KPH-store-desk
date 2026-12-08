@@ -7,3 +7,7 @@ onlyBuiltDependencies:
   - embedded-postgres
   - '@embedded-postgres/windows-x64'
   - '@embedded-postgres/linux-x64'
+
+# Security: ws < 8.23 can be made to use up all memory (GHSA advisory); used by live updates between counters.
+overrides:
+  ws: ^8.23.1

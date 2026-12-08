@@ -14,7 +14,7 @@
     "clear-books": "tsx src/cli.ts clear-books"
   },
   "dependencies": {
-    "@fastify/static": "^9.3.0",
+    "@fastify/static": "^10.1.12",
     "@fastify/websocket": "^11.3.4",
     "@kph/core": "workspace:*",
     "embedded-postgres": "18.4.0-beta.17",
